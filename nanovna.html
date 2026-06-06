@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NanoVNA</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--border:#30363d;
+  --text:#c9d1d9;--muted:#8b949e;--subtle:#656d76;
+  --blue:#58a6ff;--green:#3fb950;--red:#f85149;
+}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+h1{font-size:16px;font-weight:600;color:#f0f6fc}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--subtle);flex-shrink:0;transition:background .2s}
+.dot.ok{background:var(--green)}
+.dot.err{background:var(--red)}
+#statusText{font-size:12px;color:var(--muted)}
+.spacer{flex:1}
+
+.toolbar{background:var(--surface);border-bottom:1px solid var(--border);padding:8px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0}
+.fg{display:flex;align-items:center;gap:6px}
+label{font-size:12px;color:var(--muted)}
+input[type=number],select{background:var(--bg);border:1px solid var(--border);border-radius:5px;color:var(--text);padding:5px 8px;font-size:13px;width:100px}
+input[type=number]:focus,select:focus{outline:none;border-color:var(--blue)}
+.unit{font-size:12px;color:var(--subtle)}
+button{background:#21262d;border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer;font-size:13px;padding:5px 14px;transition:background .1s}
+button:hover:not(:disabled){background:#30363d}
+button.primary{background:#238636;border-color:#2ea043;color:#fff}
+button.primary:hover:not(:disabled){background:#2ea043}
+button.active{background:#6e40c9;border-color:#8957e5;color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+#sweepInfo{font-size:12px;color:var(--subtle);margin-left:4px}
+
+.stats{display:none;padding:10px 20px;gap:10px;flex-shrink:0}
+.stats.show{display:flex;flex-wrap:wrap}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:8px 14px;min-width:140px}
+.card-label{font-size:11px;color:var(--subtle);text-transform:uppercase;letter-spacing:.4px}
+.card-val{font-size:20px;font-weight:600;color:#f0f6fc;line-height:1.2;margin-top:2px}
+.card-sub{font-size:11px;color:var(--muted);margin-top:2px}
+
+.charts{display:grid;grid-template-columns:3fr 2fr;gap:12px;padding:12px 20px;flex:1;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel-title{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;flex-shrink:0}
+canvas{flex:1;display:block;min-height:0;cursor:crosshair}
+
+footer{background:var(--surface);border-top:1px solid var(--border);padding:6px 20px;font-size:11px;color:var(--subtle);flex-shrink:0}
+
+.no-serial{padding:40px 20px;text-align:center;color:var(--muted)}
+.no-serial a{color:var(--blue)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="dot" id="dot"></div>
+  <h1>NanoVNA</h1>
+  <span id="statusText">Not connected</span>
+  <div class="spacer"></div>
+  <button class="primary" id="connectBtn">Connect USB</button>
+  <button id="disconnectBtn" style="display:none">Disconnect</button>
+</header>
+
+<div class="toolbar">
+  <div class="fg">
+    <label>Start</label>
+    <input type="number" id="startMHz" value="1" min="0.05" max="3000" step="1">
+    <span class="unit">MHz</span>
+  </div>
+  <div class="fg">
+    <label>Stop</label>
+    <input type="number" id="stopMHz" value="30" min="0.1" max="3000" step="1">
+    <span class="unit">MHz</span>
+  </div>
+  <div class="fg">
+    <label>Points</label>
+    <select id="pointsSel">
+      <option value="51">51</option>
+      <option value="101" selected>101</option>
+      <option value="201">201</option>
+    </select>
+  </div>
+  <button class="primary" id="sweepBtn" disabled>Sweep</button>
+  <button id="contBtn" disabled>Continuous</button>
+  <span id="sweepInfo"></span>
+</div>
+
+<div class="stats" id="stats">
+  <div class="card">
+    <div class="card-label">Min SWR</div>
+    <div class="card-val" id="cMinSwr">—</div>
+    <div class="card-sub" id="cMinSwrF"></div>
+  </div>
+  <div class="card">
+    <div class="card-label">Return Loss</div>
+    <div class="card-val" id="cRL">—</div>
+    <div class="card-sub" id="cRLF"></div>
+  </div>
+  <div class="card">
+    <div class="card-label">Impedance @ min SWR</div>
+    <div class="card-val" id="cZ">—</div>
+    <div class="card-sub">Ω</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Sweep range</div>
+    <div class="card-val" id="cRange">—</div>
+    <div class="card-sub" id="cPts"></div>
+  </div>
+</div>
+
+<div class="charts">
+  <div class="panel">
+    <div class="panel-title">SWR vs Frequency</div>
+    <canvas id="swrCanvas"></canvas>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Smith Chart — S11</div>
+    <canvas id="smithCanvas"></canvas>
+  </div>
+</div>
+
+<footer id="footer">Web Serial API required · Chrome / Edge desktop only</footer>
+
+<script>
+// ─── helpers ────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmtMHz = hz => (hz/1e6).toFixed(3)+' MHz';
+const fmtFreq = hz => hz>=1e9 ? (hz/1e9).toFixed(3)+' GHz' : hz>=1e6 ? (hz/1e6).toFixed(3)+' MHz' : (hz/1e3).toFixed(1)+' kHz';
+
+// ─── RF math ────────────────────────────────────────────────────────────────
+const calcSWR = (re,im) => { const m=Math.hypot(re,im); return m>=1?99.9:(1+m)/(1-m); };
+const calcRL  = (re,im) => { const m=Math.hypot(re,im); return m<1e-12?100:-20*Math.log10(m); };
+const calcZ   = (re,im) => {
+  const d=(1-re)**2+im**2;
+  return { r:50*(1-re*re-im*im)/d, x:50*2*im/d };
+};
+const fmtZ = ({r,x}) => `${r.toFixed(1)}${x>=0?'+j':'-j'}${Math.abs(x).toFixed(1)}`;
+
+// ─── state ───────────────────────────────────────────────────────────────────
+let port=null, reader=null, writer=null;
+let connected=false, sweeping=false, continuous=false;
+let rxBuf='', pendingRes=null, pendingRej=null;
+let sweepData=null, hoverIdx=-1;
+
+// ─── serial ──────────────────────────────────────────────────────────────────
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate:115200 });
+    writer = port.writable.getWriter();
+    reader = port.readable.getReader();
+    rxLoop();
+    await raw('\r\n');
+    await waitPrompt(3000);
+    setConnected(true);
+    $('footer').textContent = 'Connected · ready to sweep';
+  } catch(e) {
+    if (e.name!=='NotFoundError') showErr('Connect failed: '+e.message);
+  }
+}
+
+async function disconnect() {
+  continuous = false;
+  connected = false;
+  try { if(reader){await reader.cancel();reader.releaseLock();} } catch(_){}
+  try { if(writer) writer.releaseLock(); } catch(_){}
+  try { if(port) await port.close(); } catch(_){}
+  reader=writer=port=null;
+  setConnected(false);
+}
+
+function rxLoop() {
+  const dec = new TextDecoder();
+  (async()=>{
+    try {
+      for(;;){
+        const {value,done}=await reader.read();
+        if(done) break;
+        rxBuf += dec.decode(value,{stream:true});
+        if(pendingRes && rxBuf.includes('ch> ')){
+          const s=rxBuf; rxBuf='';
+          const r=pendingRes; pendingRes=pendingRej=null;
+          r(s);
+        }
+      }
+    } catch(e){
+      if(connected){ showErr('Lost connection'); setConnected(false); connected=false; }
+    }
+  })();
+}
+
+async function raw(s){ await writer.write(new TextEncoder().encode(s)); }
+
+async function cmd(s, ms=20000){
+  rxBuf='';
+  await raw(s+'\r\n');
+  return new Promise((res,rej)=>{
+    pendingRes=res; pendingRej=rej;
+    setTimeout(()=>{ if(pendingRes){pendingRes=pendingRej=null;rej(new Error('Timeout: '+s));} },ms);
+  });
+}
+
+function waitPrompt(ms){
+  return new Promise(res=>{
+    pendingRes=res;
+    setTimeout(()=>{ if(pendingRes){pendingRes=null;res('');} },ms);
+  });
+}
+
+// ─── sweep ───────────────────────────────────────────────────────────────────
+async function sweep() {
+  if(!connected||sweeping) return;
+  sweeping=true;
+  $('sweepBtn').disabled=true;
+  $('sweepInfo').textContent='Sweeping…';
+
+  try {
+    const start=Math.round(parseFloat($('startMHz').value)*1e6);
+    const stop =Math.round(parseFloat($('stopMHz').value)*1e6);
+    const pts  =parseInt($('pointsSel').value);
+    if(start>=stop) throw new Error('Start must be less than stop');
+
+    // outmask 3 = frequencies(1) + S11(2)
+    const resp = await cmd(`scan ${start} ${stop} ${pts} 3`);
+    const data = parse(resp);
+    if(!data.length) throw new Error('No valid data returned');
+
+    sweepData=data;
+    renderAll(data);
+    updateCards(data);
+    $('stats').classList.add('show');
+    $('sweepInfo').textContent=`${data.length} pts · ${new Date().toLocaleTimeString()}`;
+    $('footer').textContent=`Last sweep: ${fmtFreq(data[0].freq)} – ${fmtFreq(data[data.length-1].freq)}, ${data.length} points`;
+  } catch(e){
+    $('sweepInfo').textContent='Error: '+e.message;
+    $('footer').textContent='⚠ '+e.message;
+  } finally {
+    sweeping=false;
+    if(!continuous) $('sweepBtn').disabled=false;
+    if(continuous && connected) setTimeout(sweep,80);
+    else if(continuous){ continuous=false; $('contBtn').textContent='Continuous'; $('contBtn').classList.remove('active'); }
+  }
+}
+
+function parse(resp) {
+  const data=[];
+  for(const line of resp.split('\n')){
+    const t=line.trim();
+    if(!t||/^ch>/.test(t)||/^scan/.test(t)) continue;
+    const p=t.split(/\s+/);
+    if(p.length<3) continue;
+    const freq=parseFloat(p[0]), re=parseFloat(p[1]), im=parseFloat(p[2]);
+    if(isFinite(freq)&&isFinite(re)&&isFinite(im)&&freq>1000)
+      data.push({freq,re,im});
+  }
+  return data;
+}
+
+// ─── charts ──────────────────────────────────────────────────────────────────
+function renderAll(data) {
+  drawSWR(data, hoverIdx);
+  drawSmith(data);
+}
+
+// size canvas to its CSS box, DPI-aware
+function sizeCanvas(cv) {
+  const dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth, H=cv.clientHeight;
+  if(cv.width!==W*dpr||cv.height!==H*dpr){
+    cv.width=W*dpr; cv.height=H*dpr;
+  }
+  const ctx=cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx,W,H};
+}
+
+// ── SWR chart ─────────────────────────────────────────────────────────────────
+function drawSWR(data, hover=-1) {
+  const cv=$('swrCanvas');
+  const {ctx,W,H}=sizeCanvas(cv);
+  const ml=52,mr=14,mt=18,mb=38;
+  const cw=W-ml-mr, ch=H-mt-mb;
+
+  ctx.fillStyle='#0d1117'; ctx.fillRect(0,0,W,H);
+
+  if(!data||!data.length){ placeholder(ctx,W,H,'Connect and sweep to see data'); return; }
+
+  const swrs=data.map(d=>calcSWR(d.re,d.im));
+  const YMAX=10;
+  const xs=f=>ml+(f-data[0].freq)/(data[data.length-1].freq-data[0].freq)*cw;
+  const ys=v=>mt+ch-(Math.min(v,YMAX)-1)/(YMAX-1)*ch;
+
+  // grid
+  ctx.setLineDash([3,3]);
+  for(const sv of [1,1.5,2,3,5,10]){
+    const y=ys(sv);
+    ctx.strokeStyle=sv===2?'#2a3f55':'#1a2535';
+    ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(ml+cw,y); ctx.stroke();
+    ctx.fillStyle=sv===2?'#8b949e':'#656d76';
+    ctx.font='11px monospace'; ctx.textAlign='right';
+    ctx.fillText(sv<2?sv.toFixed(1):sv, ml-5, y+4);
+  }
+  const fticks=5;
+  for(let i=0;i<=fticks;i++){
+    const f=data[0].freq+(data[data.length-1].freq-data[0].freq)*i/fticks;
+    const x=xs(f);
+    ctx.strokeStyle='#1a2535'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(x,mt); ctx.lineTo(x,mt+ch); ctx.stroke();
+    ctx.fillStyle='#656d76'; ctx.font='10px monospace'; ctx.textAlign='center';
+    ctx.fillText(fmtFreq(f),x,mt+ch+18);
+  }
+  ctx.setLineDash([]);
+
+  // axes
+  ctx.strokeStyle='#8b949e'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(ml,mt); ctx.lineTo(ml,mt+ch); ctx.lineTo(ml+cw,mt+ch); ctx.stroke();
+
+  // Y label
+  ctx.save(); ctx.translate(13,mt+ch/2); ctx.rotate(-Math.PI/2);
+  ctx.fillStyle='#8b949e'; ctx.font='12px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('SWR',0,0); ctx.restore();
+
+  // X label
+  ctx.fillStyle='#8b949e'; ctx.font='11px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('Frequency',ml+cw/2,H-4);
+
+  // fill
+  ctx.fillStyle='rgba(88,166,255,0.07)';
+  ctx.beginPath();
+  ctx.moveTo(xs(data[0].freq),ys(1));
+  data.forEach(d=>ctx.lineTo(xs(d.freq),ys(calcSWR(d.re,d.im))));
+  ctx.lineTo(xs(data[data.length-1].freq),ys(1));
+  ctx.closePath(); ctx.fill();
+
+  // line
+  ctx.strokeStyle='#58a6ff'; ctx.lineWidth=2; ctx.lineJoin='round';
+  ctx.beginPath();
+  data.forEach((d,i)=>{const x=xs(d.freq),y=ys(calcSWR(d.re,d.im));i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.stroke();
+
+  // min SWR marker
+  const mi=swrs.indexOf(Math.min(...swrs));
+  const mx=xs(data[mi].freq), my=ys(swrs[mi]);
+  ctx.fillStyle='#f85149';
+  ctx.beginPath(); ctx.arc(mx,my,5,0,Math.PI*2); ctx.fill();
+  const anchor=mx>ml+cw*.6;
+  ctx.textAlign=anchor?'right':'left';
+  ctx.font='11px monospace'; ctx.fillStyle='#f85149';
+  ctx.fillText(`SWR ${swrs[mi].toFixed(2)}`,mx+(anchor?-9:9),my-8);
+  ctx.fillStyle='#8b949e';
+  ctx.fillText(fmtFreq(data[mi].freq),mx+(anchor?-9:9),my+16);
+
+  // hover crosshair
+  if(hover>=0&&hover<data.length){
+    const d=data[hover];
+    const hx=xs(d.freq);
+    ctx.strokeStyle='rgba(200,200,200,0.25)'; ctx.lineWidth=1;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(hx,mt); ctx.lineTo(hx,mt+ch); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const sv=calcSWR(d.re,d.im), rl=calcRL(d.re,d.im);
+    const lines=[fmtFreq(d.freq),`SWR  ${sv.toFixed(2)}`,`RL   ${rl.toFixed(1)} dB`];
+    ctx.font='12px monospace';
+    const tw=Math.max(...lines.map(l=>ctx.measureText(l).width))+16;
+    const th=lines.length*17+10;
+    let tx=hx+8; if(tx+tw>W-mr) tx=hx-tw-8;
+    const ty=mt+6;
+    ctx.fillStyle='rgba(13,17,23,.93)'; ctx.strokeStyle='#30363d'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.roundRect(tx,ty,tw,th,4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#f0f6fc'; ctx.textAlign='left';
+    lines.forEach((l,i)=>ctx.fillText(l,tx+8,ty+17+i*17));
+
+    // dot at hover
+    ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.arc(hx,ys(sv),4,0,Math.PI*2); ctx.fill();
+  }
+}
+
+// ── Smith chart ───────────────────────────────────────────────────────────────
+function drawSmith(data) {
+  const cv=$('smithCanvas');
+  const {ctx,W,H}=sizeCanvas(cv);
+
+  ctx.fillStyle='#0d1117'; ctx.fillRect(0,0,W,H);
+
+  const pad=28, sz=Math.min(W,H)-2*pad;
+  const cx=W/2, cy=H/2, R=sz/2;
+  const gx=re=>cx+re*R, gy=im=>cy-im*R;
+
+  // clip to unit circle
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.clip();
+  ctx.fillStyle='#090d12'; ctx.fillRect(0,0,W,H);
+
+  // constant-R circles: center=(r/(r+1),0), radius=1/(r+1)
+  for(const r of [0,.2,.5,1,2,5]){
+    ctx.strokeStyle=r===1?'#1e3a5f':r===0?'#131c28':'#111820';
+    ctx.lineWidth=r===1?1.2:.8;
+    ctx.beginPath();
+    ctx.arc(gx(r/(r+1)),gy(0),R/(r+1),0,Math.PI*2);
+    ctx.stroke();
+  }
+
+  // constant-X arcs: center=(1,1/x), radius=1/|x|
+  for(const x of [.2,.5,1,2,5,-.2,-.5,-1,-2,-5]){
+    ctx.strokeStyle='#111820'; ctx.lineWidth=.8;
+    ctx.beginPath();
+    ctx.arc(gx(1),gy(1/x),Math.abs(R/x),0,Math.PI*2);
+    ctx.stroke();
+  }
+
+  // real axis
+  ctx.strokeStyle='#1e2d40'; ctx.lineWidth=.8;
+  ctx.beginPath(); ctx.moveTo(gx(-1),gy(0)); ctx.lineTo(gx(1),gy(0)); ctx.stroke();
+
+  // trace
+  if(data&&data.length){
+    ctx.strokeStyle='#1e4080'; ctx.lineWidth=2;
+    ctx.beginPath();
+    data.forEach((d,i)=>i?ctx.lineTo(gx(d.re),gy(d.im)):ctx.moveTo(gx(d.re),gy(d.im)));
+    ctx.stroke();
+
+    // colored dots: blue→cyan along sweep
+    data.forEach((d,i)=>{
+      const t=i/(data.length-1);
+      ctx.fillStyle=`hsl(${210+t*50},80%,58%)`;
+      ctx.beginPath(); ctx.arc(gx(d.re),gy(d.im),2,0,Math.PI*2); ctx.fill();
+    });
+
+    // start (green) / end (red)
+    ctx.fillStyle='#3fb950';
+    ctx.beginPath(); ctx.arc(gx(data[0].re),gy(data[0].im),5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#f85149';
+    ctx.beginPath(); ctx.arc(gx(data[data.length-1].re),gy(data[data.length-1].im),5,0,Math.PI*2); ctx.fill();
+  }
+
+  ctx.restore();
+
+  // outer boundary
+  ctx.strokeStyle='#8b949e'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
+
+  // resistance labels along real axis
+  ctx.fillStyle='#656d76'; ctx.font='9px monospace'; ctx.textAlign='center';
+  for(const [r,lbl] of [[0,'0'],[.333,'0.5'],[.5,'1'],[.667,'2'],[.833,'5']]){
+    ctx.fillText(lbl, gx(r), cy+R+15);
+  }
+  ctx.fillText('∞',gx(1)+8,cy+4);
+  ctx.fillText('SC',gx(-1)-4,cy-8);
+
+  // legend
+  const lx=cx-R+6, ly=cy-R+8;
+  ctx.fillStyle='#3fb950'; ctx.beginPath(); ctx.arc(lx+3,ly,3,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#8b949e'; ctx.font='9px sans-serif'; ctx.textAlign='left';
+  ctx.fillText('Start',lx+9,ly+4);
+  ctx.fillStyle='#f85149'; ctx.beginPath(); ctx.arc(lx+3,ly+14,3,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#8b949e'; ctx.fillText('End',lx+9,ly+18);
+
+  // impedance grid labels (upper half, select reactance values)
+  ctx.fillStyle='#2a3f55'; ctx.font='9px monospace'; ctx.textAlign='center';
+  for(const x of [.5,1,2]){
+    // point on the unit circle for this reactance arc: intersection with |Γ|=1
+    // For x>0: the arc center is (1,1/x), radius 1/x
+    // intersection with unit circle: solving gives Γ=(x²-1)/(x²+1) + j·2x/(x²+1)... that's the rightmost point
+    // but we just label near the boundary
+    const gRe=(x*x-1)/(x*x+1), gIm=2*x/(x*x+1);
+    ctx.fillText('+'+x, gx(gRe)-4, gy(gIm)-4);
+    ctx.fillText('-'+x, gx(gRe)-4, gy(-gIm)+12);
+  }
+}
+
+function placeholder(ctx,W,H,msg){
+  ctx.fillStyle='#30363d'; ctx.font='13px sans-serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(msg,W/2,H/2);
+}
+
+// ─── info cards ───────────────────────────────────────────────────────────────
+function updateCards(data) {
+  const swrs=data.map(d=>calcSWR(d.re,d.im));
+  const mi=swrs.indexOf(Math.min(...swrs));
+  const rl=calcRL(data[mi].re,data[mi].im);
+  const z=calcZ(data[mi].re,data[mi].im);
+  $('cMinSwr').textContent=swrs[mi].toFixed(2);
+  $('cMinSwrF').textContent=fmtFreq(data[mi].freq);
+  $('cRL').textContent=rl.toFixed(1)+' dB';
+  $('cRLF').textContent=fmtFreq(data[mi].freq);
+  $('cZ').textContent=fmtZ(z);
+  $('cRange').textContent=`${(data[0].freq/1e6).toFixed(2)}–${(data[data.length-1].freq/1e6).toFixed(2)}`;
+  $('cPts').textContent=data.length+' points';
+}
+
+// ─── UI helpers ───────────────────────────────────────────────────────────────
+function setConnected(v) {
+  connected=v;
+  $('dot').className='dot'+(v?' ok':'');
+  $('statusText').textContent=v?'Connected':'Not connected';
+  $('connectBtn').style.display=v?'none':'';
+  $('disconnectBtn').style.display=v?'':'none';
+  $('sweepBtn').disabled=!v;
+  $('contBtn').disabled=!v;
+  if(!v){ continuous=false; $('contBtn').textContent='Continuous'; $('contBtn').classList.remove('active'); }
+}
+
+function showErr(msg){ $('footer').textContent='⚠ '+msg; $('dot').className='dot err'; }
+
+// ─── events ───────────────────────────────────────────────────────────────────
+$('connectBtn').addEventListener('click',connect);
+$('disconnectBtn').addEventListener('click',disconnect);
+$('sweepBtn').addEventListener('click',sweep);
+$('contBtn').addEventListener('click',()=>{
+  continuous=!continuous;
+  $('contBtn').textContent=continuous?'Stop':'Continuous';
+  $('contBtn').classList.toggle('active',continuous);
+  if(continuous) sweep();
+});
+
+// SWR hover
+const swrCv=$('swrCanvas');
+swrCv.addEventListener('mousemove',e=>{
+  if(!sweepData) return;
+  const rect=swrCv.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const ml=52,mr=14;
+  const cw=swrCv.clientWidth-ml-mr;
+  const frac=Math.max(0,Math.min(1,(mx-ml)/cw));
+  hoverIdx=Math.round(frac*(sweepData.length-1));
+  drawSWR(sweepData,hoverIdx);
+});
+swrCv.addEventListener('mouseleave',()=>{ hoverIdx=-1; if(sweepData) drawSWR(sweepData,-1); });
+
+// resize
+const ro=new ResizeObserver(()=>{
+  if(sweepData) renderAll(sweepData);
+  else { drawSWR(null); drawSmith(null); }
+});
+ro.observe($('swrCanvas').parentElement);
+ro.observe($('smithCanvas').parentElement);
+
+// ─── boot ─────────────────────────────────────────────────────────────────────
+if(!('serial' in navigator)){
+  $('connectBtn').disabled=true;
+  $('footer').innerHTML='⚠ Web Serial API not available — use <strong>Chrome</strong> or <strong>Edge</strong> (desktop)';
+  document.querySelector('.charts').innerHTML=
+    '<div class="no-serial" style="grid-column:1/-1">'+
+    '<p>Web Serial API is required to talk to the NanoVNA over USB.</p>'+
+    '<p style="margin-top:8px">Open this page in <a href="https://www.google.com/chrome/">Chrome</a> or Edge on desktop.</p>'+
+    '</div>';
+}
+setTimeout(()=>{ drawSWR(null); drawSmith(null); },50);
+</script>
+</body>
+</html>
